@@ -1,0 +1,23 @@
+// Name: Brute force followed by successful sign-in
+// Description: An account has many failed sign-ins from an IP, then a successful sign-in from the same IP.
+// MITRE: Credential Access - T1110 Brute Force; Initial Access - T1078 Valid Accounts
+// Severity: High | Frequency: 1h | Lookback: 1h
+// Entities: Account -> UserPrincipalName, IP -> IPAddress
+let FailThreshold = 10;
+let Window = 1h;
+let Failures =
+    SigninLogs
+    | where TimeGenerated > ago(Window)
+    | where ResultType != "0"
+    | summarize FailedCount = count(), LastFailure = max(TimeGenerated) by UserPrincipalName, IPAddress
+    | where FailedCount >= FailThreshold;
+let Successes =
+    SigninLogs
+    | where TimeGenerated > ago(Window)
+    | where ResultType == "0"
+    | project SuccessTime = TimeGenerated, UserPrincipalName, IPAddress, AppDisplayName,
+              Country = tostring(LocationDetails.countryOrRegion), ConditionalAccessStatus;
+Failures
+| join kind=inner Successes on UserPrincipalName, IPAddress
+| where SuccessTime > LastFailure
+| project UserPrincipalName, IPAddress, FailedCount, LastFailure, SuccessTime, AppDisplayName, Country, ConditionalAccessStatus
