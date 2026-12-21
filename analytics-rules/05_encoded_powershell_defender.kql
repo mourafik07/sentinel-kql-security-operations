@@ -1,0 +1,14 @@
+// Name: Encoded PowerShell with decoded content (Defender for Endpoint)
+// Description: PowerShell launched with an encoded command; the query decodes the payload for the analyst.
+// MITRE: Execution - T1059.001 PowerShell; Defense Evasion - T1027 Obfuscated Files or Information
+// Severity: Medium | Frequency: 1h | Lookback: 1h
+// Entities: Host -> DeviceName, Account -> AccountName
+DeviceProcessEvents
+| where TimeGenerated > ago(1h)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine matches regex @"(?i)\s-e(nc|ncodedcommand|c)?\s+[A-Za-z0-9+/=]{20,}"
+| extend Encoded = extract(@"(?i)\s-e(?:nc|ncodedcommand|c)?\s+([A-Za-z0-9+/=]{20,})", 1, ProcessCommandLine)
+| extend Decoded = replace_regex(base64_decode_tostring(Encoded), @"\x00", "")   // -EncodedCommand is UTF-16LE: strip the null bytes
+| extend Risky = Decoded has_any ("DownloadString", "Invoke-WebRequest", "IEX", "Net.WebClient", "FromBase64String", "AmsiUtils")
+| project TimeGenerated, DeviceName, AccountName, InitiatingProcessFileName, ProcessCommandLine, Decoded, Risky
+| order by Risky desc, TimeGenerated desc
