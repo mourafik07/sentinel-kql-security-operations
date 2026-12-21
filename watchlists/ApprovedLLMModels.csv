@@ -1,0 +1,4 @@
+Model,Owner,ApprovedOn
+llama3.2:3b,Security Lab,2026-03-01
+mistral:7b,Security Lab,2026-03-01
+phi3:mini,Security Lab,2026-03-01
