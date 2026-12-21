@@ -1,0 +1,4 @@
+UserPrincipalName,DisplayName,Role,Notes
+ceo@contoso-lab.onmicrosoft.com,Lab CEO,Executive,Test account
+cfo@contoso-lab.onmicrosoft.com,Lab CFO,Finance,Test account - BEC target
+itadmin@contoso-lab.onmicrosoft.com,Lab IT Admin,Global Administrator,Test account
