@@ -1,0 +1,84 @@
+// Threat hunting queries - Microsoft Sentinel / Defender XDR Advanced Hunting
+// Each block is a standalone hunt. Hypothesis -> query -> what to look for.
+
+// ---------------------------------------------------------------------------
+// H1  Rare processes making outbound connections
+// Hypothesis: malware or a LOLBin beacons out from an unusual binary.
+// Look for: unsigned or user-path binaries with few devices and many connections.
+// ---------------------------------------------------------------------------
+DeviceNetworkEvents
+| where TimeGenerated > ago(7d)
+| where RemoteIPType == "Public"
+| summarize Devices = dcount(DeviceName), Connections = count(), RemoteIPs = make_set(RemoteIP, 20)
+          by InitiatingProcessFileName, InitiatingProcessFolderPath
+| where Devices <= 2
+| where InitiatingProcessFolderPath has_any (@"\AppData\", @"\Temp\", @"\Users\Public\", @"\ProgramData\")
+| order by Connections desc
+
+// ---------------------------------------------------------------------------
+// H2  LOLBins with network activity
+// Hypothesis: attackers use signed Windows binaries to download payloads.
+// ---------------------------------------------------------------------------
+let LOLBins = dynamic(["certutil.exe", "bitsadmin.exe", "mshta.exe", "regsvr32.exe", "rundll32.exe", "msiexec.exe", "wmic.exe"]);
+DeviceNetworkEvents
+| where TimeGenerated > ago(7d)
+| where InitiatingProcessFileName in~ (LOLBins)
+| where RemoteIPType == "Public"
+| project TimeGenerated, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, RemoteIP, RemoteUrl
+
+// ---------------------------------------------------------------------------
+// H3  Successful sign-ins from multiple countries within 1 hour (impossible travel)
+// Hypothesis: stolen session or credentials used from attacker infrastructure.
+// Exclude known VPN egress with the CorporateEgressIPs watchlist.
+// ---------------------------------------------------------------------------
+let CorpIPs = _GetWatchlist("CorporateEgressIPs") | project IP = tostring(IPAddress);
+SigninLogs
+| where TimeGenerated > ago(1d)
+| where ResultType == "0"
+| where IPAddress !in (CorpIPs)
+| extend Country = tostring(LocationDetails.countryOrRegion)
+| summarize Countries = make_set(Country), CountryCount = dcount(Country), IPs = make_set(IPAddress)
+          by UserPrincipalName, bin(TimeGenerated, 1h)
+| where CountryCount > 1
+
+// ---------------------------------------------------------------------------
+// H4  Phishing: user clicked a URL in an email later flagged as malicious
+// Hypothesis: a phishing email was delivered and clicked before ZAP removed it.
+// ---------------------------------------------------------------------------
+UrlClickEvents
+| where TimeGenerated > ago(7d)
+| where ActionType == "ClickAllowed"
+| join kind=inner (
+    EmailEvents
+    | where TimeGenerated > ago(7d)
+    | where ThreatTypes has_any ("Phish", "Malware")
+    | project NetworkMessageId, Subject, SenderFromAddress, ThreatTypes
+  ) on NetworkMessageId
+| project TimeGenerated, AccountUpn, Url, Subject, SenderFromAddress, ThreatTypes
+
+// ---------------------------------------------------------------------------
+// H5  New OAuth app consent with high-risk permissions
+// Hypothesis: illicit consent grant for mailbox or file access.
+// ---------------------------------------------------------------------------
+AuditLogs
+| where TimeGenerated > ago(30d)
+| where OperationName == "Consent to application"
+| extend App = tostring(TargetResources[0].displayName),
+         User = tostring(InitiatedBy.user.userPrincipalName),
+         Perms = tostring(TargetResources[0].modifiedProperties)
+| where Perms has_any ("Mail.Read", "Mail.ReadWrite", "Files.ReadWrite.All", "offline_access", "full_access_as_app")
+| project TimeGenerated, User, App, Perms
+
+// ---------------------------------------------------------------------------
+// H6  IOC sweep against the threat intelligence table
+// Hypothesis: known-bad IPs from TI feeds (MISP / OpenCTI via TAXII) appear in sign-ins.
+// ---------------------------------------------------------------------------
+let TI = ThreatIntelligenceIndicator
+    | where TimeGenerated > ago(30d) and Active == true and ExpirationDateTime > now()
+    | where isnotempty(NetworkIP)
+    | summarize arg_max(TimeGenerated, *) by NetworkIP
+    | project NetworkIP, ThreatType, Description, ConfidenceScore;
+SigninLogs
+| where TimeGenerated > ago(7d)
+| join kind=inner TI on $left.IPAddress == $right.NetworkIP
+| project TimeGenerated, UserPrincipalName, IPAddress, ResultType, ThreatType, Description, ConfidenceScore
