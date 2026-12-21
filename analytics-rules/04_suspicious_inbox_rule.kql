@@ -1,0 +1,19 @@
+// Name: Suspicious inbox rule created
+// Description: A mailbox rule that deletes, hides or forwards mail, often created after account compromise
+//              to hide replies or exfiltrate mail (BEC).
+// MITRE: Collection - T1114.003 Email Forwarding Rule; Defense Evasion - T1564.008 Email Hiding Rules
+// Severity: Medium | Frequency: 1h | Lookback: 1h
+// Entities: Account -> UserId, IP -> ClientIP
+let SuspiciousKeywords = dynamic(["invoice", "payment", "wire", "bank", "urgent", "password", "security", "hacked", "phish"]);
+OfficeActivity
+| where TimeGenerated > ago(1h)
+| where Operation in ("New-InboxRule", "Set-InboxRule", "UpdateInboxRules")
+| extend Params = tostring(Parameters)
+| extend
+    Forwards   = Params has_any ("ForwardTo", "ForwardAsAttachmentTo", "RedirectTo"),
+    Deletes    = Params has_any ("DeleteMessage", "SoftDeleteMessage"),
+    MovesHidden= Params has_any ("RSS Feeds", "Conversation History", "Archive", "MoveToFolder"),
+    KeywordHit = Params has_any (SuspiciousKeywords)
+| where Forwards or Deletes or (MovesHidden and KeywordHit)
+| extend ClientIP = tostring(split(ClientIP, ":")[0])
+| project TimeGenerated, UserId, Operation, ClientIP, Forwards, Deletes, MovesHidden, KeywordHit, Params
