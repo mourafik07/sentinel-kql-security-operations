@@ -45,6 +45,13 @@ Sample files use test accounts and documentation IP ranges.
 - `automation/README.md`: automation rules and two playbooks (VirusTotal IP enrichment; session revocation for a compromised user, kept manual).
 - `workbooks/soc_overview.kql`: SOC overview tiles, including incidents by severity, mean time to close, and false-positive rate per analytics rule.
 
+## Dashboard
+
+A browser dashboard for incident quality: incidents per day by severity, how closed incidents were classified, and a per-rule table of false-positive rate and median time to close that flags rules to tune. Load a CSV export of `SecurityIncident` or try it with synthetic demo data.
+
+- Live demo: https://mourafik07.github.io/sentinel-dashboard/?demo
+- Source: [mourafik07.github.io/sentinel-dashboard](https://github.com/mourafik07/mourafik07.github.io/tree/main/sentinel-dashboard)
+
 ## Incident investigations
 
 `investigations/TEMPLATE.md` is the structure I use for writing up incidents across Sentinel, Defender XDR and Entra ID (Advanced Hunting, UEBA, threat intel). Write-ups go in the same folder.
