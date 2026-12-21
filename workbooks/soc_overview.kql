@@ -1,0 +1,36 @@
+// SOC overview workbook - one query per tile
+
+// Tile 1: Incidents by severity, last 7 days
+SecurityIncident
+| where TimeGenerated > ago(7d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
+| summarize Incidents = count() by Severity
+
+// Tile 2: Mean time to close (hours) by severity, last 30 days
+SecurityIncident
+| where TimeGenerated > ago(30d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
+| where Status == "Closed"
+| extend HoursToClose = datetime_diff("minute", ClosedTime, CreatedTime) / 60.0
+| summarize MeanHoursToClose = round(avg(HoursToClose), 1), Closed = count() by Severity
+
+// Tile 3: Classification of closed incidents (false-positive rate per rule)
+SecurityIncident
+| where TimeGenerated > ago(30d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
+| where Status == "Closed"
+| summarize Total = count(), FalsePositives = countif(Classification == "FalsePositive") by Title
+| extend FPRate = round(100.0 * FalsePositives / Total, 1)
+| order by FPRate desc
+
+// Tile 4: Failed vs successful sign-ins per hour
+SigninLogs
+| where TimeGenerated > ago(24h)
+| summarize Success = countif(ResultType == "0"), Failure = countif(ResultType != "0") by bin(TimeGenerated, 1h)
+| render timechart
+
+// Tile 5: Top alerting analytics rules
+SecurityAlert
+| where TimeGenerated > ago(7d)
+| summarize Alerts = count() by AlertName
+| top 10 by Alerts
