@@ -1,0 +1,20 @@
+// Name: MFA fatigue (push bombing)
+// Description: A user receives many MFA prompts that are denied or not answered in a short time,
+//              optionally followed by an approval.
+// MITRE: Credential Access - T1621 Multi-Factor Authentication Request Generation
+// Severity: High | Frequency: 30m | Lookback: 30m
+// Entities: Account -> UserPrincipalName, IP -> IPAddress
+let MfaFailCodes = dynamic(["500121", "50074", "50076"]);   // MFA denied / required but not completed
+let Threshold = 5;
+SigninLogs
+| where TimeGenerated > ago(30m)
+| summarize
+    MfaFailures = countif(ResultType in (MfaFailCodes)),
+    Successes = countif(ResultType == "0"),
+    IPs = make_set(IPAddress, 10),
+    FirstSeen = min(TimeGenerated),
+    LastSeen = max(TimeGenerated)
+    by UserPrincipalName
+| where MfaFailures >= Threshold
+| extend Severity = iff(Successes > 0, "High - prompt eventually approved", "Medium - prompts denied")
+| order by MfaFailures desc
