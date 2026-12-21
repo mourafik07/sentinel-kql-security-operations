@@ -1,0 +1,20 @@
+// Name: VIP sign-in from a country not seen in the last 14 days
+// Description: Successful sign-in by a user on the VIPUsers watchlist from a country that user has not
+//              signed in from in the previous 14 days.
+// MITRE: Initial Access - T1078.004 Cloud Accounts
+// Severity: High | Frequency: 1h | Lookback: 14d
+// Entities: Account -> UserPrincipalName, IP -> IPAddress
+let VIPs = _GetWatchlist("VIPUsers") | project UserPrincipalName = tolower(tostring(UserPrincipalName));
+let Known =
+    SigninLogs
+    | where TimeGenerated between (ago(14d) .. ago(1h))
+    | where ResultType == "0"
+    | summarize KnownCountries = make_set(tostring(LocationDetails.countryOrRegion)) by UserPrincipalName = tolower(UserPrincipalName);
+SigninLogs
+| where TimeGenerated > ago(1h)
+| where ResultType == "0"
+| extend UserPrincipalName = tolower(UserPrincipalName), Country = tostring(LocationDetails.countryOrRegion)
+| where UserPrincipalName in (VIPs)
+| join kind=leftouter Known on UserPrincipalName
+| where isempty(KnownCountries) or not(set_has_element(KnownCountries, Country))
+| project TimeGenerated, UserPrincipalName, IPAddress, Country, AppDisplayName, KnownCountries
